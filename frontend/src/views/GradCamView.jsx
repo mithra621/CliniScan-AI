@@ -14,7 +14,7 @@ import {
 import { getApiUrl } from '../apiConfig';
 
 export default function GradCamView({ currentAnalysis, setActiveTab }) {
-  const [blendOpacity, setBlendOpacity] = useState(45); // 0 to 100%
+  const [blendOpacity, setBlendOpacity] = useState(85); // 0 to 100%
   const [displayMode, setDisplayMode] = useState('blend'); // 'blend' | 'split' | 'heatmap' | 'slider'
   const [wipePercent, setWipePercent] = useState(50); // for interactive wipe comparison
 
@@ -94,36 +94,37 @@ export default function GradCamView({ currentAnalysis, setActiveTab }) {
             {/* Display Modes */}
             {displayMode === 'blend' && (
               <div>
-                <div className="viewer-stage" style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '420px', background: '#0a0f1d', borderRadius: '12px', overflow: 'hidden' }}>
-                  {/* Base Raw CXR */}
-                  <img 
-                    src={origSrc} 
-                    alt="Original CXR" 
-                    style={{ maxWidth: '100%', maxHeight: '500px', objectFit: 'contain', display: 'block' }}
-                  />
-                  {/* Superimposed Clinical Blend overlay with live dynamic opacity */}
-                  <img 
-                    src={superimposedSrc} 
-                    alt="Grad-CAM Clinical Blend" 
-                    style={{ 
-                      position: 'absolute', 
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      opacity: blendOpacity / 100,
-                      transition: 'opacity 0.15s ease',
-                      pointerEvents: 'none'
-                    }}
-                  />
+                <div className="viewer-stage" style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '420px', background: '#0a0f1d', borderRadius: '12px', overflow: 'hidden', padding: '12px' }}>
+                  <div style={{ position: 'relative', display: 'inline-block', lineHeight: 0 }}>
+                    {/* Base Raw CXR */}
+                    <img 
+                      src={origSrc} 
+                      alt="Original CXR" 
+                      style={{ maxWidth: '100%', maxHeight: '500px', width: 'auto', height: 'auto', display: 'block' }}
+                    />
+                    {/* Superimposed Clinical Blend overlay pixel-locked to base radiograph */}
+                    <img 
+                      src={superimposedSrc} 
+                      alt="Grad-CAM Clinical Blend" 
+                      style={{ 
+                        position: 'absolute', 
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'fill',
+                        opacity: blendOpacity / 100,
+                        transition: 'opacity 0.15s ease',
+                        pointerEvents: 'none'
+                      }}
+                    />
+                  </div>
                 </div>
 
                 {/* Opacity slider with quick preset markers */}
                 <div style={{ marginTop: '18px', background: '#f8fafc', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>
                     <span>Live Superimposed Opacity</span>
-                    <span className="badge badge-violet">{blendOpacity}% Heatmap</span>
+                    <span className="badge badge-violet">{blendOpacity}% Blend Intensity</span>
                   </div>
                   <input 
                     type="range" 
@@ -134,8 +135,8 @@ export default function GradCamView({ currentAnalysis, setActiveTab }) {
                   />
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: '#64748b', marginTop: '6px' }}>
                     <span>0% (Raw Radiograph)</span>
-                    <span>45% (Recommended Clinical Blend)</span>
-                    <span>100% (Thermal Attention Mask)</span>
+                    <span>50% (Subtle Clinical Overlay)</span>
+                    <span>100% (Full Clinical Blend)</span>
                   </div>
                 </div>
               </div>
@@ -143,40 +144,41 @@ export default function GradCamView({ currentAnalysis, setActiveTab }) {
 
             {displayMode === 'slider' && (
               <div>
-                <div className="viewer-stage" style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '420px', background: '#0a0f1d', borderRadius: '12px', overflow: 'hidden' }}>
-                  {/* Base Original Image */}
-                  <img 
-                    src={origSrc} 
-                    alt="Raw CXR" 
-                    style={{ maxWidth: '100%', maxHeight: '500px', objectFit: 'contain', display: 'block' }}
-                  />
-                  {/* Overlay Clinical Blend clipped by wipe percentage */}
-                  <img 
-                    src={superimposedSrc} 
-                    alt="Superimposed" 
-                    style={{ 
-                      position: 'absolute', 
+                <div className="viewer-stage" style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '420px', background: '#0a0f1d', borderRadius: '12px', overflow: 'hidden', padding: '12px' }}>
+                  <div style={{ position: 'relative', display: 'inline-block', lineHeight: 0 }}>
+                    {/* Base Original Image */}
+                    <img 
+                      src={origSrc} 
+                      alt="Raw CXR" 
+                      style={{ maxWidth: '100%', maxHeight: '500px', width: 'auto', height: 'auto', display: 'block' }}
+                    />
+                    {/* Overlay Clinical Blend clipped accurately to image bounds */}
+                    <img 
+                      src={superimposedSrc} 
+                      alt="Superimposed" 
+                      style={{ 
+                        position: 'absolute', 
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'fill',
+                        clipPath: `inset(0 ${100 - wipePercent}% 0 0)`,
+                        transition: 'none',
+                        pointerEvents: 'none'
+                      }}
+                    />
+                    {/* Vertical Divider Line aligned to image bounds */}
+                    <div style={{
+                      position: 'absolute',
                       top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      clipPath: `inset(0 ${100 - wipePercent}% 0 0)`,
-                      transition: 'none',
+                      bottom: 0,
+                      left: `${wipePercent}%`,
+                      width: '3px',
+                      backgroundColor: '#38bdf8',
+                      boxShadow: '0 0 12px rgba(56, 189, 248, 0.8)',
                       pointerEvents: 'none'
-                    }}
-                  />
-                  {/* Vertical Divider Line */}
-                  <div style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    left: `${wipePercent}%`,
-                    width: '3px',
-                    backgroundColor: '#38bdf8',
-                    boxShadow: '0 0 12px rgba(56, 189, 248, 0.8)',
-                    pointerEvents: 'none'
-                  }} />
+                    }} />
+                  </div>
                 </div>
 
                 <div style={{ marginTop: '18px', background: '#f8fafc', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
