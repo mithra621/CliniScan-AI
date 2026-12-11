@@ -174,7 +174,7 @@ export default function HistoryView({
                     <td style={{ width: '60px' }}>
                       <div style={{ width: '44px', height: '44px', background: '#000', borderRadius: '6px', overflow: 'hidden' }}>
                         <img 
-                          src={scan.thumbnail_path || scan.annotated_image_path || scan.original_image_path} 
+                          src={getApiUrl(scan.thumbnail_path || scan.annotated_image_path || scan.original_image_path)} 
                           alt="Thumb" 
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
                         />

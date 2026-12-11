@@ -59,7 +59,8 @@ export default function App() {
     for (const target of endpointsToTry) {
       if (!target.url) continue;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 16000);
+      const isCloudTarget = target.url.includes('onrender.com');
+      const timeoutId = setTimeout(() => controller.abort(), isCloudTarget ? 45000 : 12000);
 
       try {
         const res = await fetch(target.url, { 
@@ -112,8 +113,6 @@ export default function App() {
 
   useEffect(() => {
     fetchHealth();
-    fetchMetrics();
-    fetchHistory();
 
     // Adaptive keep-alive ping:
     // When connected: ping every 8 mins to keep Render from sleeping while tab is open.

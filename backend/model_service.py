@@ -1,4 +1,5 @@
 import os
+import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 import cv2
@@ -26,6 +27,7 @@ class ModelService:
     _instance: Optional["ModelService"] = None
     _model: Optional[YOLO] = None
     _model_path: Optional[Path] = None
+    _load_lock = threading.Lock()
 
     def __new__(cls):
         if cls._instance is None:
@@ -42,30 +44,38 @@ class ModelService:
         return path.exists() and path.is_file()
 
     @classmethod
+    def is_model_loaded(cls) -> bool:
+        return cls._model is not None
+
+    @classmethod
     def load_model(cls) -> YOLO:
         if cls._model is None:
-            model_path = cls.get_model_path()
-            if not model_path.exists():
-                raise FileNotFoundError(
-                    f"Model checkpoint not found at: '{model_path}'. "
-                    f"Please place your trained YOLO11n weights file 'best.pt' in the "
-                    f"'backend/models/' folder before starting inference."
-                )
-            print(f"[ModelService] Loading trained YOLO11n checkpoint from: {model_path}")
-            cls._model = YOLO(str(model_path))
-            cls._model.model.eval()
-            cls._model_path = model_path
-            
-            # Verify class count and names
-            model_names = cls._model.names
-            print(f"[ModelService] Model successfully initialized with {len(model_names)} classes.")
-            
-            # Verify class alignment
-            for idx, expected_name in enumerate(CLASSES):
-                actual_name = model_names.get(idx)
-                if actual_name != expected_name:
-                    print(f"[ModelService Note] Class index {idx}: expected '{expected_name}', got '{actual_name}'")
-                    
+            with cls._load_lock:
+                if cls._model is None:
+                    model_path = cls.get_model_path()
+                    if not model_path.exists():
+                        raise FileNotFoundError(
+                            f"Model checkpoint not found at: '{model_path}'. "
+                            f"Please place your trained YOLO11n weights file 'best.pt' in the "
+                            f"'backend/models/' folder before starting inference."
+                        )
+                    print(f"[ModelService] Loading trained YOLO11n checkpoint from: {model_path}")
+                    model = YOLO(str(model_path))
+                    model.model.eval()
+                    cls._model_path = model_path
+
+                    # Verify class count and names
+                    model_names = model.names
+                    print(f"[ModelService] Model successfully initialized with {len(model_names)} classes.")
+
+                    # Verify class alignment
+                    for idx, expected_name in enumerate(CLASSES):
+                        actual_name = model_names.get(idx)
+                        if actual_name != expected_name:
+                            print(f"[ModelService Note] Class index {idx}: expected '{expected_name}', got '{actual_name}'")
+
+                    cls._model = model
+
         return cls._model
 
     @classmethod

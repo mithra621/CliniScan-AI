@@ -3,6 +3,7 @@ import gc
 import uuid
 import shutil
 import base64
+import threading
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Any
@@ -51,16 +52,12 @@ from backend.history_service import HistoryService
 from backend.evaluation_service import EvaluationService
 from backend.sample_data import get_sample_list, get_sample_by_id
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup sequence
-    print("[CliniScan AI] Initializing backend services...")
-    HistoryService.init_db()
+def _warmup_model_bg():
+    """Loads and warms up the YOLO11n model asynchronously so Uvicorn binds $PORT immediately."""
     try:
         if ModelService.is_model_available():
             ModelService.load_model()
             print("[CliniScan AI] YOLO11n Model loaded successfully.")
-            # Warm up PyTorch & YOLO11n engine with a dummy image to pre-compile JIT kernels
             print("[CliniScan AI] Warming up YOLO11n inference engine...")
             dummy_img = np.zeros((640, 640, 3), dtype=np.uint8)
             with torch.inference_mode():
@@ -75,6 +72,15 @@ async def lifespan(app: FastAPI):
             print(f"[CliniScan AI Warning] Checkpoint not found at {ModelService.get_model_path()}")
     except Exception as e:
         print(f"[CliniScan AI Warning] Model initialization warning: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup sequence: initialize DB synchronously, warm up ML engine in background
+    # so cloud health checks and $PORT binding succeed without cold-start blocking.
+    print("[CliniScan AI] Initializing backend services...")
+    HistoryService.init_db()
+    threading.Thread(target=_warmup_model_bg, daemon=True).start()
     yield
     print("[CliniScan AI] Application shutting down.")
 
@@ -131,17 +137,13 @@ if (FRONTEND_DIST / "assets").exists():
 @app.get("/api/health")
 async def health_check():
     model_ok = ModelService.is_model_available()
-    loaded = False
-    try:
-        m = ModelService.get_model()
-        loaded = m is not None
-    except Exception:
-        loaded = False
+    loaded = ModelService.is_model_loaded()
 
     return {
         "status": "healthy",
         "model_available": model_ok,
         "model_loaded": loaded,
+        "warming_up": bool(model_ok and not loaded),
         "model_path": str(ModelService.get_model_path()),
         "architecture": "YOLO11n",
         "classes_count": len(CLASSES),
