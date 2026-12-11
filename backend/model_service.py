@@ -28,6 +28,7 @@ class ModelService:
     _model: Optional[YOLO] = None
     _model_path: Optional[Path] = None
     _load_lock = threading.Lock()
+    _predict_lock = threading.Lock()
 
     def __new__(cls):
         if cls._instance is None:
@@ -164,29 +165,80 @@ class ModelService:
         h, w = image_bgr.shape[:2]
 
         activations = []
-        hook = None
-        if capture_layer_idx is not None:
-            def hook_fn(module, inp, out):
-                activations.append(out)
+        hooks = []
 
+        def _unwrap_detach(obj):
+            if isinstance(obj, (list, tuple)):
+                return [_unwrap_detach(x) for x in obj]
+            if hasattr(obj, "detach"):
+                return obj.detach().cpu().clone()
+            return obj
+
+        def _register_on_module_list(mod_list):
+            if mod_list is None or capture_layer_idx is None:
+                return
             try:
-                target_layer = model.model.model[capture_layer_idx]
-                hook = target_layer.register_forward_hook(hook_fn)
+                if len(mod_list) > capture_layer_idx:
+                    target_layer = mod_list[capture_layer_idx]
+                    def hook_fn(module, inp, out):
+                        activations.append(_unwrap_detach(out))
+                    hooks.append(target_layer.register_forward_hook(hook_fn))
             except Exception as e:
                 print(f"[ModelService Warning] Failed to register hook on layer {capture_layer_idx}: {e}")
 
-        try:
-            with torch.inference_mode():
-                results = model.predict(
-                    image_bgr,
-                    conf=conf_threshold,
-                    iou=iou_threshold,
-                    imgsz=640,
-                    verbose=False
-                )
-        finally:
-            if hook is not None:
-                hook.remove()
+        with cls._predict_lock:
+            if capture_layer_idx is not None:
+                base_mods = getattr(getattr(model, "model", None), "model", None)
+                _register_on_module_list(base_mods)
+                pred = getattr(model, "predictor", None)
+                pred_backend = getattr(pred, "model", None)
+                pred_torch = getattr(pred_backend, "model", None)
+                pred_mods = getattr(pred_torch, "model", None)
+                if pred_mods is not None and pred_mods is not base_mods:
+                    _register_on_module_list(pred_mods)
+
+            try:
+                with torch.inference_mode():
+                    results = model.predict(
+                        image_bgr,
+                        conf=conf_threshold,
+                        iou=iou_threshold,
+                        imgsz=640,
+                        verbose=False
+                    )
+            finally:
+                for hk in hooks:
+                    try:
+                        hk.remove()
+                    except Exception:
+                        pass
+
+            # Fallback: if predictor wrapped/cloned the module on first inference and hook missed,
+            # run a single direct forward pass on the active PyTorch module to capture layer activations.
+            if capture_layer_idx is not None and not activations:
+                try:
+                    pred = getattr(model, "predictor", None)
+                    pred_backend = getattr(pred, "model", None)
+                    torch_mod = getattr(pred_backend, "model", None) or getattr(model, "model", None)
+                    mod_list = getattr(torch_mod, "model", None)
+                    if torch_mod is not None and mod_list is not None and len(mod_list) > capture_layer_idx:
+                        fallback_hooks = []
+                        def fb_hook(module, inp, out):
+                            activations.append(_unwrap_detach(out))
+                        fallback_hooks.append(mod_list[capture_layer_idx].register_forward_hook(fb_hook))
+                        try:
+                            resized = cv2.resize(image_bgr, (640, 640))
+                            rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+                            tensor = torch.from_numpy(rgb).permute(2, 0, 1).float().unsqueeze(0) / 255.0
+                            device = next(torch_mod.parameters()).device
+                            tensor = tensor.to(device)
+                            with torch.no_grad():
+                                _ = torch_mod(tensor)
+                        finally:
+                            for hk in fallback_hooks:
+                                hk.remove()
+                except Exception as e:
+                    print(f"[ModelService Warning] Fallback activation capture failed: {e}")
 
         detections = []
         for box in results[0].boxes:

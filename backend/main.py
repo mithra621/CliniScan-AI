@@ -323,6 +323,7 @@ def predict_scan(
         raise HTTPException(status_code=500, detail=f"Inference error: {str(e)}")
 
     # 4. Grad-CAM Activation Heatmap generated directly from captured activations
+    gradcam_error = None
     try:
         cam_uint8, heatmap_bgr, superimposed_bgr = GradCAMService.generate_from_activations(
             image_bgr=img_bgr,
@@ -330,9 +331,19 @@ def predict_scan(
             detections=detections
         )
     except Exception as e:
+        import traceback
+        gradcam_error = str(e)
         print(f"[CliniScan Warning] Grad-CAM generation error: {e}")
-        heatmap_bgr = cv2.applyColorMap(np.zeros((h, w), dtype=np.uint8), cv2.COLORMAP_JET)
-        superimposed_bgr = img_bgr.copy()
+        traceback.print_exc()
+        if detections:
+            cam_uint8, heatmap_bgr, superimposed_bgr = GradCAMService.generate_from_activations(
+                image_bgr=img_bgr,
+                activations=[],
+                detections=detections
+            )
+        else:
+            heatmap_bgr = cv2.applyColorMap(np.zeros((h, w), dtype=np.uint8), cv2.COLORMAP_JET)
+            superimposed_bgr = img_bgr.copy()
 
     # 5. Thumbnail Generation
     scale = 300 / max(h, w)
@@ -427,6 +438,10 @@ def predict_scan(
         "image_dimensions": {"width": w, "height": h},
         "num_detections": len(detections),
         "detections": detections,
+        "gradcam_meta": {
+            "activations_captured": len(activations),
+            "error": gradcam_error
+        },
         "images": {
             "original_url": f"/uploads/{saved_upload_path.name}",
             "annotated_url": f"/results/{annotated_file.name}",
